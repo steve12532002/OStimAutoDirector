@@ -27,6 +27,9 @@ namespace oad
         std::string               previewing;
         std::string               message;  // 最近一則狀態訊息
         std::unordered_set<std::string> usable;  // 目前角色與家具可用的場景（小寫 id）
+        std::unordered_set<std::string> offered;  // OStim 依人數與家具初步篩過的場景
+        std::vector<ActorInfo>          cast;     // 目前角色，含類型與條件
+        FitOptions                      fitOptions;
         std::uint32_t                   usableVersion = 0;
 
         void onDataLoaded();
@@ -64,7 +67,7 @@ namespace oad
         std::chrono::steady_clock::time_point _lastTick{};
         float                                 _threadAge = 0, _autoModeT = 0, _saveT = 0, _guardPause = 0;
         bool                                  _autoTried = false, _usableStale = true, _wasActive = false;
-        std::string                           _usableFor;
+        std::string                           _usableFor, _lastSummary;
         std::size_t                           _cursor = 0;
         std::string                           _lastSet;
         std::mt19937                          _rng{ std::random_device{}() };

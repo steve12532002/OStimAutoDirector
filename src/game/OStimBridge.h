@@ -13,6 +13,7 @@ namespace oad::ostim
 
     bool        playerThreadRunning();
     Snapshot    snapshot();
+    void        readTraits(std::vector<ActorInfo>& actors);  // 填入角色類型與條件（較慢，只在需要時呼叫）
     bool        autoMode();
     bool        controlLocked();  // 其他 MOD 鎖定了玩家操控
     bool        unrestricted();

@@ -184,13 +184,36 @@ static void persistence()
     std::ofstream(dir / "odd.json") << R"({"sets":[1,{"name":5,"stages":[{"threshold":"x","scenes":[1,"ok"]}]}]})";
     CHECK(loadSets(dir / "odd.json", back) && back[0].stages[0].scenes.size() == 1);
 }
+static ActorInfo human(std::uint32_t id, bool female, bool schlong)
+{
+    ActorInfo a{ .id = id, .female = female, .schlong = schlong, .requirements = { "anus", "foot", "hand", "mouth", "nipple", "penis" } };
+    if (female) a.requirements.insert({ "vagina", "breast" });
+    if (schlong) a.requirements.insert("testicles");
+    return a;
+}
+static void creatures()
+{
+    // 動畫包自訂的類型與條件必須以 OStim 的角色資料判斷，不可因為不認得就排除
+    Scene s; s.id = "x";
+    s.actors = { { .type = "npc", .requirements = { "vagina" } }, { .type = "draugr", .requirements = { "packcustom", "penis" } } };
+    ActorInfo draugr{ .id = 2, .type = "draugr", .requirements = { "packcustom", "penis" } };
+    CHECK(fits(s, { human(1, true, false), draugr }, { .intendedSexOnly = true }));
+    CHECK(fits(s, { human(1, true, true), draugr }, {}));   // 玩家有 schlong 時也不影響生物
+    draugr.requirements.erase("packcustom");
+    CHECK(mismatch(s, { human(1, true, false), draugr }, {}).detail == "packcustom");
+    CHECK(mismatch(s, { human(1, true, false), human(2, false, true) }, {}).kind == Mismatch::Kind::Type);
+
+    std::mt19937 rng(1);
+    s.category = Category::Intercourse; s.noRandom = true;
+    CHECK(buildSet({ &s }, rng, true).has_value());
+}
 static void realData(const char* root)
 {
     Catalog c; c.load(root);
     std::printf("scenes=%zu broken=%zu\n", c.scenes().size(), c.brokenFiles());
     CHECK(c.scenes().size() > 200 && c.brokenFiles() == 0);
-    const std::vector<ActorInfo> mf{ { .id = 1, .schlong = true }, { .id = 2, .female = true } }, ff{ { .id = 1, .female = true }, { .id = 2, .female = true } },
-        mm{ { .id = 1, .schlong = true }, { .id = 2, .schlong = true } }, f{ { .id = 1, .female = true } }, m{ { .id = 1, .schlong = true } };
+    const std::vector<ActorInfo> mf{ human(1, false, true), human(2, true, false) }, ff{ human(1, true, false), human(2, true, false) },
+        mm{ human(1, false, true), human(2, false, true) }, f{ human(1, true, false) }, m{ human(1, false, true) };
     std::mt19937 rng(3);
     for (auto& [name, who] : std::vector<std::pair<const char*, std::vector<ActorInfo>>>{ { "MF", mf }, { "FF", ff }, { "MM", mm }, { "F", f }, { "M", m } }) {
         std::map<std::string, std::vector<const Scene*>> by;
@@ -213,7 +236,7 @@ static void realData(const char* root)
 }
 int main(int argc, char** argv)
 {
-    progressesAndLoops(); waitsForBoth(); plateauAndAssist(); brokenScenes(); returnsAfterClimaxScene(); endsWithThread(); skipSet(); persistence();
+    progressesAndLoops(); waitsForBoth(); plateauAndAssist(); brokenScenes(); returnsAfterClimaxScene(); endsWithThread(); skipSet(); persistence(); creatures();
     if (argc > 1) realData(argv[1]);
     std::printf(fails ? "%d FAILED\n" : "ALL OK\n", fails);
     return fails != 0;

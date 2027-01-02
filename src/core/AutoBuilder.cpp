@@ -18,12 +18,18 @@ namespace oad
     std::optional<AnimationSet> buildSet(const std::vector<const Scene*>& usable, std::mt19937& rng, bool english)
     {
         std::vector<const Scene*> pool[3];  // 前戲 / 愛撫 / 主戲
-        for (const auto* s : usable) {
-            if (s->noRandom || s->transition) continue;
-            if (s->category == Category::Foreplay) pool[0].push_back(s);
-            if (s->category == Category::Stimulation) pool[1].push_back(s);
-            if (s->category == Category::Intercourse) pool[2].push_back(s);
-        }
+        const auto collect = [&](bool includeNoRandom) {
+            for (auto& p : pool) p.clear();
+            for (const auto* s : usable) {
+                if (s->transition || (s->noRandom && !includeNoRandom)) continue;
+                if (s->category == Category::Foreplay) pool[0].push_back(s);
+                if (s->category == Category::Stimulation) pool[1].push_back(s);
+                if (s->category == Category::Intercourse) pool[2].push_back(s);
+            }
+        };
+        collect(false);
+        // 有些動畫包把所有場景都標成不參與隨機挑選：沒有別的可用時仍採用
+        if (pool[1].empty() && pool[2].empty()) collect(true);
         for (auto& p : pool) std::shuffle(p.begin(), p.end(), rng);
         if (pool[1].empty() && pool[2].empty()) return std::nullopt;
 

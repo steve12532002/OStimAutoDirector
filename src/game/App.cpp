@@ -103,6 +103,8 @@ namespace oad
         last = {};
         previewing.clear();
         usable.clear();
+        offered.clear();
+        cast.clear();
         ++usableVersion;
         _usableStale = true;
         _usableFor.clear();
@@ -214,19 +216,38 @@ namespace oad
         _usableStale = false;
         _usableFor = who;
 
-        std::vector<std::string> types;
-        if (const auto cur = catalog.find(last.scene)) {
-            for (const auto& a : cur->actors) types.push_back(a.type);
-        }
-        const FitOptions opt{ ostim::unrestricted(), ostim::intendedSexOnly(), settings.allowStrapOn };
+        cast = last.actors;
+        ostim::readTraits(cast);
+        fitOptions = { ostim::unrestricted(), ostim::intendedSexOnly(), settings.allowStrapOn };
         usable.clear();
+        offered.clear();
+        std::map<std::string, int> rejected;
         // OStim 先依人數與家具過濾，再由我們檢查角色條件
         ostim::usableScenes(catalog.scenes().size() + 256, [&](const char* id, const char* name) {
             const auto s = id ? catalog.find(id) : nullptr;
             if (!s) return;
             if (name && *name) s->name = name;  // OStim 已翻譯的名稱
-            if (fits(*s, last.actors, opt, types)) usable.insert(s->key);
+            offered.insert(s->key);
+            const auto m = mismatch(*s, cast, fitOptions);
+            if (m.kind == Mismatch::Kind::None) {
+                usable.insert(s->key);
+            } else {
+                ++rejected[std::to_string(static_cast<int>(m.kind)) + "/actor" + std::to_string(m.actor) + "/" + m.detail];
+            }
         });
+
+        std::string summary;
+        for (const auto& a : cast) {
+            summary += std::format(" [{:X} type='{}' female={} schlong={}", a.id, a.type, a.female, a.schlong);
+            for (const auto& r : a.requirements) summary += " " + r;
+            summary += "]";
+        }
+        summary += std::format(" offered={} usable={}", offered.size(), usable.size());
+        for (const auto& [why, n] : rejected) summary += std::format(" | {} x{}", why, n);
+        if (summary != _lastSummary) {  // 供回報問題時查看
+            logger::info("actors:{}", summary);
+            _lastSummary = summary;
+        }
         ++usableVersion;
     }
 

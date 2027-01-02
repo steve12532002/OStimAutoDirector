@@ -78,47 +78,39 @@ namespace oad
         return s;
     }
 
-    bool fits(const Scene& scene, const std::vector<ActorInfo>& actors, const FitOptions& opt, const std::vector<std::string>& types)
+    Mismatch mismatch(const Scene& scene, const std::vector<ActorInfo>& actors, const FitOptions& opt)
     {
-        if (scene.transition || scene.actors.size() != actors.size() || actors.empty()) {
-            return false;
+        using Kind = Mismatch::Kind;
+        if (scene.transition || actors.empty() || scene.actors.size() != actors.size()) {
+            return { Kind::ActorCount, 0, std::to_string(scene.actors.size()) };
         }
-        const bool anySchlong = std::any_of(actors.begin(), actors.end(), [](const ActorInfo& a) { return a.schlong; });
+        const bool anySchlong = std::any_of(actors.begin(), actors.end(), [](const ActorInfo& a) { return a.type == "npc" && a.schlong; });
 
         for (std::size_t i = 0; i < actors.size(); ++i) {
             const auto& need = scene.actors[i];
             const auto& have = actors[i];
 
-            if (need.type != (i < types.size() ? types[i] : std::string("npc"))) {
-                return false;
+            if (need.type != have.type) {
+                return { Kind::Type, i, need.type };
             }
             if (opt.unrestricted) {
                 continue;
             }
             // 女性且有 schlong 視為兩者皆可，與 OStim 的 futa 角色規則一致
             if (opt.intendedSexOnly && !need.sex.empty() && !(have.female && have.schlong) && (need.sex == "female") != have.female) {
-                return false;
+                return { Kind::Sex, i, need.sex };
             }
             for (const auto& r : need.requirements) {
-                if (r == "vagina" || r == "breast") {
-                    if (!have.female) return false;
-                } else if (r == "testicles") {
-                    if (!have.schlong) return false;
-                } else if (r == "penis") {
-                    // OStim 允許任何 NPC 以道具擔任；預設只在全場都沒有時才這樣排
-                    if (!have.schlong && anySchlong && !opt.allowStrapOn) return false;
-                } else if (r == "vampire") {
-                    if (!have.vampire) return false;
-                } else if (r == "mouth") {
-                    if (have.beast) return false;
-                } else if (r == "mouthbeast" || r == "tail") {
-                    if (!have.beast) return false;
-                } else if (r != "anus" && r != "foot" && r != "hand" && r != "nipple") {
-                    return false;  // inwater 或第三方自訂條件：無法確認就不使用
+                if (!have.requirements.contains(r)) {
+                    return { Kind::Requirement, i, r };
                 }
             }
+            // OStim 允許任何人類角色以道具擔任；預設只在全場人類都沒有時才這樣排。不套用於生物
+            if (have.type == "npc" && !have.schlong && anySchlong && !opt.allowStrapOn && need.requirements.contains("penis")) {
+                return { Kind::StrapOn, i, {} };
+            }
         }
-        return true;
+        return {};
     }
 
     void Catalog::load(const fs::path& root)

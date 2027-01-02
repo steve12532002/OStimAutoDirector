@@ -25,10 +25,11 @@ namespace oad
         std::uint32_t id = 0;
         bool          female = false;
         bool          schlong = false;
-        bool          vampire = false;
-        bool          beast = false;
         float         excitement = 0.0f;
         int           climaxes = 0;
+        // 由 OStim 的 actor properties 決定；生物動畫包會在此加入自己的類型與條件
+        std::string           type = "npc";
+        std::set<std::string> requirements;
     };
 
     struct SceneActor
@@ -67,9 +68,29 @@ namespace oad
 
     std::string toLower(std::string s);
 
-    // 判斷場景能否套用到目前這組角色；types 為目前場景的角色類型（空 = 全部視為 npc）
-    bool fits(const Scene& scene, const std::vector<ActorInfo>& actors, const FitOptions& opt,
-              const std::vector<std::string>& types = {});
+    struct Mismatch
+    {
+        enum class Kind
+        {
+            None,
+            ActorCount,
+            Type,         // detail = 場景需要的角色類型
+            Sex,          // detail = 場景需要的性別
+            Requirement,  // detail = 缺少的條件
+            StrapOn
+        };
+        Kind        kind = Kind::None;
+        std::size_t actor = 0;
+        std::string detail;
+    };
+
+    // 場景不適合目前這組角色的原因；規則與 OStim 的 ActorCondition::fulfills 相同
+    Mismatch mismatch(const Scene& scene, const std::vector<ActorInfo>& actors, const FitOptions& opt);
+
+    inline bool fits(const Scene& scene, const std::vector<ActorInfo>& actors, const FitOptions& opt)
+    {
+        return mismatch(scene, actors, opt).kind == Mismatch::Kind::None;
+    }
 
     class Catalog
     {

@@ -64,6 +64,31 @@ namespace oad::ui
             return s->name.empty() || s->name[0] == '$' ? s->id : s->name;
         }
 
+        // 為什麼這個動畫現在不能用
+        std::string whyNot(const Scene& s)
+        {
+            auto& a = app();
+            if (!a.threadRunning || a.usable.contains(s.key)) return {};
+            const auto m = mismatch(s, a.cast, a.fitOptions);
+            const auto who = std::string(T("第 ", "Actor ")) + std::to_string(m.actor + 1) + T(" 位角色：", ": ");
+            switch (m.kind) {
+            case Mismatch::Kind::ActorCount:
+                return T("人數不同，需要 ", "Needs this many actors: ") + m.detail;
+            case Mismatch::Kind::Type: {
+                const auto have = m.actor < a.cast.size() ? a.cast[m.actor].type : std::string{};
+                return who + T("需要類型 ", "needs type ") + m.detail + T("，目前是 ", ", is ") + (have.empty() ? "-" : have);
+            }
+            case Mismatch::Kind::Sex:
+                return who + T("需要性別 ", "needs sex ") + m.detail;
+            case Mismatch::Kind::Requirement:
+                return who + T("缺少條件 ", "lacks requirement ") + m.detail;
+            case Mismatch::Kind::StrapOn:
+                return who + T("需以道具擔任（可在設定中允許）", "would need a strap-on (can be allowed in Settings)");
+            default:
+                return T("家具不合", "Furniture does not match");
+            }
+        }
+
         void updateFilter()
         {
             auto&             a = app();
@@ -222,7 +247,10 @@ namespace oad::ui
                 ImGui::TableNextColumn();
                 const auto label = (a.previewing == s->id ? "> " : "") + sceneLabel(s->id);
                 ImGui::TextUnformatted(label.c_str());
-                tip(s->id.c_str());
+                if (ImGui::IsItemHovered()) {
+                    const auto why = whyNot(*s);
+                    ImGui::SetTooltip("%s%s%s", s->id.c_str(), why.empty() ? "" : "\n", why.c_str());
+                }
                 ImGui::TableNextColumn();
                 std::string info = categoryName(s->category);
                 for (const auto& x : s->actions) info += " " + x;

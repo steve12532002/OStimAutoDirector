@@ -2,6 +2,9 @@
 
 #include "OstimNG-API-Thread.h"
 
+#include <fstream>
+#include <nlohmann/json.hpp>
+
 namespace oad::ostim
 {
     namespace
@@ -17,6 +20,49 @@ namespace oad::ostim
         std::atomic<bool>                      g_started{ false };
         std::atomic<bool>                      g_ended{ false };
         std::map<RE::FormID, float>            g_saved;
+
+        // actor properties：OStim 借用 perk 的條件判斷角色的類型與能力，優先序為 perk 的 level
+        struct ActorProperty
+        {
+            RE::BGSPerk*                perk = nullptr;
+            std::string                 type;
+            std::map<std::string, bool> requirements;
+        };
+        std::vector<ActorProperty> g_properties;
+
+        void loadActorProperties()
+        {
+            g_properties.clear();
+            const std::filesystem::path dir = "Data/SKSE/Plugins/OStim/actor properties";
+            const auto                  data = RE::TESDataHandler::GetSingleton();
+            std::error_code             ec;
+            if (!data || !std::filesystem::is_directory(dir, ec)) return;
+
+            for (auto it = std::filesystem::recursive_directory_iterator(dir, ec); !ec && it != std::filesystem::recursive_directory_iterator{}; it.increment(ec)) {
+                if (it->path().extension() != ".json") continue;
+                try {
+                    std::ifstream in(it->path(), std::ios::binary);
+                    const auto    j = nlohmann::json::parse(in);
+                    const auto&   condition = j.at("condition");
+                    const auto    id = static_cast<RE::FormID>(std::stoul(condition.at("formid").get<std::string>(), nullptr, 16));
+                    ActorProperty p;
+                    p.perk = data->LookupForm<RE::BGSPerk>(id, condition.at("mod").get<std::string>());
+                    if (!p.perk) continue;  // 對應的 MOD 沒有啟用
+                    if (const auto t = j.find("type"); t != j.end() && t->is_string()) p.type = toLower(t->get<std::string>());
+                    if (const auto r = j.find("requirements"); r != j.end() && r->is_object()) {
+                        for (const auto& [name, value] : r->items()) {
+                            if (value.is_boolean()) p.requirements[toLower(name)] = value.get<bool>();
+                        }
+                    }
+                    g_properties.push_back(std::move(p));
+                } catch (const std::exception& e) {
+                    logger::warn("skipped an unreadable actor property file: {}", e.what());
+                }
+            }
+            std::stable_sort(g_properties.begin(), g_properties.end(),
+                [](const ActorProperty& a, const ActorProperty& b) { return a.perk->data.level > b.perk->data.level; });
+            logger::info("{} actor property files", g_properties.size());
+        }
 
         // 回呼時 OStim 可能持有自己的鎖：這裡絕不能回呼 OStim 或等待任何鎖
         void onThreadEvent(OstimNG_API::Thread::ThreadEvent type, std::uint32_t threadID, void*)
@@ -67,6 +113,7 @@ namespace oad::ostim
         g_api = OstimNG_API::Thread::GetAPI("OStimAutoDirector", REL::Version{ 1, 0, 0, 0 });
         if (!g_api) return false;
         g_api->RegisterEventCallback(&onThreadEvent, nullptr);
+        loadActorProperties();
         return true;
     }
 
@@ -102,14 +149,28 @@ namespace oad::ostim
             a.schlong = in.hasSchlong;
             a.excitement = in.excitement;
             a.climaxes = in.timesClimaxed;
-            if (const auto actor = RE::TESForm::LookupByID<RE::Actor>(in.formID)) {
-                a.vampire = actor->HasKeywordByEditorID("Vampire"sv);
-                a.beast = actor->HasKeywordByEditorID("IsBeastRace"sv);
-            }
-            s.actors.push_back(a);
+            s.actors.push_back(std::move(a));
         }
         s.valid = !s.actors.empty();
         return s;
+    }
+
+    void readTraits(std::vector<ActorInfo>& actors)
+    {
+        for (auto& a : actors) {
+            a.type.clear();
+            a.requirements.clear();
+            const auto actor = RE::TESForm::LookupByID<RE::Actor>(a.id);
+            if (!actor) continue;
+            std::set<std::string> decided;  // 優先序高的先決定，之後的不再覆蓋
+            for (const auto& p : g_properties) {
+                if (!p.perk->perkConditions.IsTrue(actor, actor)) continue;
+                if (a.type.empty()) a.type = p.type;
+                for (const auto& [name, value] : p.requirements) {
+                    if (decided.insert(name).second && value) a.requirements.insert(name);
+                }
+            }
+        }
     }
 
     bool hasChildActor()
